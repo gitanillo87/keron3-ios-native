@@ -11,6 +11,7 @@ final class DebridService {
     func resolve(_ source: SourceItem, settings: AppSettings) async throws -> URL {
         let direct = source.url
         let provider = resolvedProvider(settings)
+        appLog("Resolver: providerCfg=\(settings.provider) resolved=\(provider?.label ?? "nil") hash=\(source.infoHash.prefix(12)) url=\(direct.prefix(100))")
 
         if provider == nil {
             if let u = URL(string: direct), direct.hasPrefix("http"), !direct.hasPrefix("magnet:") { return u }
@@ -21,6 +22,7 @@ final class DebridService {
         }
 
         let key = PlayAccount.key(for: provider, settings: settings)
+        appLog("Cuenta \(provider.label) keyLen=\(key.count)")
         if key.isEmpty {
             if let u = URL(string: direct), direct.hasPrefix("http"), !direct.hasPrefix("magnet:") { return u }
             throw DebridError.message("Falta la clave de \(provider.label) en Ajustes > Cuentas.")
@@ -30,6 +32,7 @@ final class DebridService {
         }
         let magnet = source.infoHash.isEmpty ? direct : "magnet:?xt=urn:btih:\(source.infoHash)&dn=\(source.title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Ker0n3")"
         guard magnet.hasPrefix("magnet:") else { throw DebridError.message("La fuente no tiene magnet/enlace válido.") }
+        appLog("Magnet listo: \(magnet.prefix(90))...")
         switch provider {
         case .alldebrid: return try await resolveAllDebrid(magnet: magnet, key: key)
         case .realdebrid: return try await resolveRealDebrid(magnet: magnet, key: key)
@@ -63,14 +66,14 @@ final class DebridService {
 
     private func resolveAllDebrid(magnet: String, key: String) async throws -> URL {
         let up = try await json(URL(string: "https://api.alldebrid.com/v4/magnet/upload?agent=keron3&apikey=\(key)&magnets[]=\(magnet.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!)
-        guard let data = up["data"] as? [String:Any], let magnets = data["magnets"] as? [[String:Any]], let id = magnets.first?["id"] as? Int else { throw DebridError.message("AllDebrid no aceptó el magnet.") }
+        appLog("AD upload resp: \(up.keys.sorted())"); guard let data = up["data"] as? [String:Any], let magnets = data["magnets"] as? [[String:Any]], let id = magnets.first?["id"] as? Int else { appLog("AD upload inesperado: \(up)"); throw DebridError.message("AllDebrid no aceptó el magnet.") }
         for _ in 0..<60 {
             let st = try await json(URL(string: "https://api.alldebrid.com/v4/magnet/status?agent=keron3&apikey=\(key)&id=\(id)")!)
             let d = ((st["data"] as? [String:Any])?["magnets"] as? [String:Any]) ?? [:]
-            let status = (d["status"] as? String ?? "").lowercased()
+            let status = (d["status"] as? String ?? "").lowercased(); appLog("AD status=\(status) id=\(id)")
             if status == "ready" {
                 let links = (d["links"] as? [[String:Any]] ?? []).compactMap { $0["link"] as? String }
-                guard let link = links.first else { throw DebridError.message("AllDebrid no devolvió enlaces.") }
+                appLog("AD links=\(links.count)"); guard let link = links.first else { throw DebridError.message("AllDebrid no devolvió enlaces.") }
                 let un = try await json(URL(string: "https://api.alldebrid.com/v4/link/unlock?agent=keron3&apikey=\(key)&link=\(link.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!)
                 let final = ((un["data"] as? [String:Any])?["link"] as? String) ?? link
                 guard let u = URL(string: final) else { throw DebridError.message("Enlace inválido.") }
@@ -118,3 +121,5 @@ final class DebridService {
         throw DebridError.message("TorBox tardó demasiado.")
     }
 }
+
+
