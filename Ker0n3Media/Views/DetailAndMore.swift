@@ -225,19 +225,36 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Cuentas") {
-                Picker("Proveedor para reproducir", selection: $store.settings.provider) {
+                NavigationLink {
+                    AccountsView()
+                } label: {
+                    HStack {
+                        Text("Gestionar cuentas")
+                        Spacer()
+                        Text(accountSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Picker("Cuenta para reproducir", selection: $store.settings.provider) {
+                    Text("Automática (primera vinculada)").tag("auto")
                     Text("AllDebrid").tag("alldebrid")
                     Text("Real-Debrid").tag("realdebrid")
                     Text("TorBox").tag("torbox")
-                    Text("Ninguno").tag("none")
+                    Text("Ninguna").tag("none")
                 }
-                SecureField("AllDebrid API key", text: $store.settings.adKey)
-                SecureField("Real-Debrid token", text: $store.settings.rdKey)
-                SecureField("TorBox API key", text: $store.settings.tbKey)
-                TextField("PeLis manifest URL (opcional)", text: $store.settings.pelisManifest)
-                SecureField("MDBList API key (opcional)", text: $store.settings.mdblistKey)
-                Toggle("Trakt (opcional)", isOn: $store.settings.traktEnabled)
             }
+
+            Section("Inicio") {
+                NavigationLink {
+                    MenuEditorView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Editar filas")
+                        Text("Ordena, oculta, añade o renombra las filas del Inicio")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
             Section("Catálogo") {
                 TextField("API key TMDB", text: $store.settings.tmdbKey)
                 TextField("Idioma (es-ES)", text: $store.settings.language)
@@ -248,6 +265,7 @@ struct SettingsView: View {
                 TextField("Torrentio providers", text: $store.settings.torrentioProviders)
                 Toggle("Peerflix", isOn: $store.settings.peerflix)
                 TextField("Manifest extra", text: $store.settings.extraManifest)
+                TextField("PeLis manifest URL (opcional)", text: $store.settings.pelisManifest)
                 Toggle("Priorizar fuentes en español", isOn: $store.settings.onlySpanish)
             }
             Section("Reproductor") {
@@ -258,8 +276,15 @@ struct SettingsView: View {
             }
             Section("Acerca de") {
                 Text("Ker0n3 Media").font(.headline)
-                Text("Port iOS (SwiftUI) basado en la app Android de Ker0n3. Este producto usa la API de TMDB pero no está avalado ni certificado por TMDB.").font(.footnote).foregroundStyle(.secondary)
+                Text("Port iOS (SwiftUI) basado en la app Android de Ker0n3. Este producto usa la API de TMDB pero no está avalado ni certificado por TMDB.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("Ajustes")
+    }
+
+    private var accountSummary: String {
+        let linked = PlayProvider.allCases.filter { store.isLinked($0) }
+        if linked.isEmpty { return "Sin cuentas" }
+        return linked.map(\.label).joined(separator: ", ")
     }
 }

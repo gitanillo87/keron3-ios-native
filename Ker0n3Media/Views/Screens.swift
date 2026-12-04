@@ -1,13 +1,13 @@
-import SwiftUI
+﻿import SwiftUI
 import AVKit
 
 struct HomeView: View {
     @EnvironmentObject var store: AppStore
-    @State private var groups: [CatalogGroup] = []
-    @State private var lists: [CatalogDef] = []
     @State private var rows: [String: [TMDBItem]] = [:]
     @State private var hero: TMDBItem? = nil
     @State private var loading = true
+
+    private var visibleRows: [HomeRowConfig] { store.visibleHomeRows() }
 
     var body: some View {
         ScrollView {
@@ -17,14 +17,18 @@ struct HomeView: View {
                         HeroCard(item: hero)
                     }.buttonStyle(.plain)
                 }
-                ForEach(groups, id: \.name) { group in
-                    if let key = group.keys.first(where: { k in lists.first(where: {$0.key==k}).map { isSupported($0) } ?? false }),
-                       let def = lists.first(where: {$0.key==key}), let items = rows[key], !items.isEmpty {
+
+                ForEach(visibleRows) { row in
+                    if let items = rows[row.key], !items.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                VStack(alignment: .leading) { Text(group.name).font(.title3.bold()); Text(def.label).font(.caption).foregroundStyle(.secondary) }
+                                VStack(alignment: .leading) {
+                                    Text(row.label).font(.title3.bold())
+                                    Text(row.kind == "movie" ? "Películas" : "Series")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Spacer()
-                                NavigationLink("Ver todo") { CatalogGridView(def: def) }.font(.subheadline)
+                                NavigationLink("Ver todo") { CatalogGridView(def: row.toCatalogDef()) }.font(.subheadline)
                             }.padding(.horizontal)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 12) {
@@ -38,6 +42,17 @@ struct HomeView: View {
                         }
                     }
                 }
+
+                if !loading && visibleRows.isEmpty {
+                    VStack(spacing: 10) {
+                        Text("No hay filas visibles").font(.headline)
+                        Text("Ve a Ajustes > Editar filas para activar o añadir filas.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                }
+
                 if loading { ProgressView("Cargando…").frame(maxWidth: .infinity).padding() }
             }.padding(.bottom, 24)
         }
@@ -47,23 +62,23 @@ struct HomeView: View {
             ToolbarItem(placement: .topBarTrailing) { NavigationLink(destination: SearchView()) { Image(systemName: "magnifyingglass") } }
             ToolbarItem(placement: .topBarLeading) { NavigationLink(destination: HistoryView()) { Image(systemName: "clock.arrow.circlepath") } }
         }
-        .task { await load() }
+        .task(id: visibleRows.map(\.key).joined(separator: "|")) { await load() }
     }
 
-    func isSupported(_ def: CatalogDef) -> Bool { def.ep.range(of: "^(trending|movie|tv|discover|search)/", options: .regularExpression) != nil }
-
     func load() async {
-        guard let url = Bundle.main.url(forResource: "listas", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(CatalogFile.self, from: data) else { loading = false; return }
-        groups = Array(file.groups.prefix(6)); lists = file.lists
-        for group in groups {
-            guard let key = group.keys.first(where: { k in lists.first(where: {$0.key==k}).map { isSupported($0) } ?? false }),
-                  let def = lists.first(where: {$0.key==key}) else { continue }
+        loading = true
+        // keep existing rows for smoothness, but reload configured ones
+        var next: [String: [TMDBItem]] = [:]
+        for row in visibleRows {
+            let def = row.toCatalogDef()
             if let res = try? await TMDBService.shared.catalog(def: def, page: 1, settings: store.settings) {
-                rows[key] = Array(res.results.prefix(14))
-                if hero == nil { hero = res.results.first }
+                next[row.key] = Array(res.results.prefix(14))
+                if hero == nil { hero = res.results.first(where: { !($0.backdropPath ?? "").isEmpty }) ?? res.results.first }
             }
+        }
+        rows = next
+        if hero == nil {
+            hero = next.values.first?.first
         }
         loading = false
     }
