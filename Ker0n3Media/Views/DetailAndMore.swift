@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import AVKit
 
 struct DetailView: View {
@@ -24,8 +24,8 @@ struct DetailView: View {
                     LinearGradient(colors:[.clear,.black.opacity(0.85)], startPoint:.top, endPoint:.bottom)
                     VStack(alignment:.leading, spacing:8) {
                         Text(d.displayTitle).font(.largeTitle.bold())
-                        HStack { if !d.year.isEmpty { Text(d.year) }; if let r=d.runtime, r>0 { Text("\(r) min") }; if let v=d.voteAverage { Text(String(format:"★ %.1f", v)) } }.foregroundStyle(.secondary)
-                        if let gs = d.genres, !gs.isEmpty { Text(gs.map{$0.name}.joined(separator:" · ")).font(.subheadline).foregroundStyle(.secondary) }
+                        HStack { if !d.year.isEmpty { Text(d.year) }; if let r=d.runtime, r>0 { Text("\(r) min") }; if let v=d.voteAverage { Text(String(format:"â˜… %.1f", v)) } }.foregroundStyle(.secondary)
+                        if let gs = d.genres, !gs.isEmpty { Text(gs.map{$0.name}.joined(separator:" Â· ")).font(.subheadline).foregroundStyle(.secondary) }
                     }.padding()
                 }
                 VStack(alignment:.leading, spacing:14) {
@@ -53,7 +53,7 @@ struct DetailView: View {
                                 HStack(spacing:12) {
                                     AsyncImage(url: TMDBService.shared.image(ep.stillPath, size:"w300")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
                                         .frame(width:140,height:80).clipShape(RoundedRectangle(cornerRadius:8))
-                                    VStack(alignment:.leading) { Text("\(ep.seasonNumber)x\(String(format:"%02d", ep.episodeNumber)) · \(ep.name ?? "Episodio")").font(.subheadline.bold()).lineLimit(2)
+                                    VStack(alignment:.leading) { Text("\(ep.seasonNumber)x\(String(format:"%02d", ep.episodeNumber)) Â· \(ep.name ?? "Episodio")").font(.subheadline.bold()).lineLimit(2)
                                         Text(ep.overview ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                     Spacer(); Image(systemName:"play.circle.fill")
                                 }
@@ -61,7 +61,7 @@ struct DetailView: View {
                         }
                     }
                 }.padding()
-            } else if loading { ProgressView("Cargando…").padding() }
+            } else if loading { ProgressView("Cargandoâ€¦").padding() }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -99,7 +99,7 @@ struct SourcesSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if loading { ProgressView("Buscando fuentes…").padding() }
+                if loading { ProgressView("Buscando fuentesâ€¦").padding() }
                 else if let error { Text(error).foregroundStyle(.red).padding() }
                 else if sources.isEmpty { Text("No hay fuentes disponibles.").foregroundStyle(.secondary).padding() }
                 else {
@@ -152,13 +152,13 @@ struct FavoritesView: View {
     @EnvironmentObject var store: AppStore
     var body: some View {
         List {
-            if store.favorites.isEmpty { Text("No has añadido nada a Mi lista.").foregroundStyle(.secondary) }
+            if store.favorites.isEmpty { Text("No has aÃ±adido nada a Mi lista.").foregroundStyle(.secondary) }
             ForEach(store.favorites) { fav in
                 NavigationLink(destination: DetailView(kind: fav.kind, id: fav.tmdbId, title: fav.title)) {
                     HStack {
                         AsyncImage(url: TMDBService.shared.image(fav.posterPath, size:"w185")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
                             .frame(width:50,height:75).clipShape(RoundedRectangle(cornerRadius:6))
-                        VStack(alignment:.leading) { Text(fav.title).bold(); Text(fav.kind == "movie" ? "Película" : "Serie").font(.caption).foregroundStyle(.secondary) }
+                        VStack(alignment:.leading) { Text(fav.title).bold(); Text(fav.kind == "movie" ? "PelÃ­cula" : "Serie").font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }.onDelete { idx in store.favorites.remove(atOffsets: idx) }
@@ -174,7 +174,7 @@ struct SearchView: View {
 
     var body: some View {
         List {
-            if loading { ProgressView("Buscando…") }
+            if loading { ProgressView("Buscandoâ€¦") }
             ForEach(results) { item in
                 NavigationLink(destination: DetailView(kind: item.kind, id: item.id, title: item.displayTitle)) {
                     HStack(spacing:12) {
@@ -182,7 +182,7 @@ struct SearchView: View {
                             .frame(width:55, height:82).clipShape(RoundedRectangle(cornerRadius:8))
                         VStack(alignment:.leading, spacing:4) {
                             Text(item.displayTitle).bold()
-                            Text((item.kind == "movie" ? "Película" : "Serie") + (item.year.isEmpty ? "" : " · \(item.year)")).font(.caption).foregroundStyle(.secondary)
+                            Text((item.kind == "movie" ? "PelÃ­cula" : "Serie") + (item.year.isEmpty ? "" : " Â· \(item.year)")).font(.caption).foregroundStyle(.secondary)
                             Text(item.overview ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
                     }
@@ -190,7 +190,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle("Buscar")
-        .searchable(text: $query, prompt: "Busca películas y series")
+        .searchable(text: $query, prompt: "Busca pelÃ­culas y series")
         .onSubmit(of: .search) { Task { await runSearch() } }
     }
 
@@ -206,13 +206,13 @@ struct HistoryView: View {
     @EnvironmentObject var store: AppStore
     var body: some View {
         List {
-            if store.history.isEmpty { Text("Todavía no hay historial.").foregroundStyle(.secondary) }
+            if store.history.isEmpty { Text("TodavÃ­a no hay historial.").foregroundStyle(.secondary) }
             ForEach(store.history) { h in
                 NavigationLink(destination: DetailView(kind: h.kind, id: h.tmdbId, title: h.title)) {
                     HStack {
                         AsyncImage(url: TMDBService.shared.image(h.posterPath, size:"w185")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
                             .frame(width:50,height:75).clipShape(RoundedRectangle(cornerRadius:6))
-                        VStack(alignment:.leading) { Text(h.title).bold(); Text(h.kind == "movie" ? "Película" : "Serie").font(.caption).foregroundStyle(.secondary) }
+                        VStack(alignment:.leading) { Text(h.title).bold(); Text(h.kind == "movie" ? "PelÃ­cula" : "Serie").font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }
@@ -235,7 +235,7 @@ struct SettingsView: View {
                     }
                 }
                 Picker("Cuenta para reproducir", selection: $store.settings.provider) {
-                    Text("Automática (primera vinculada)").tag("auto")
+                    Text("AutomÃ¡tica (primera vinculada)").tag("auto")
                     Text("AllDebrid").tag("alldebrid")
                     Text("Real-Debrid").tag("realdebrid")
                     Text("TorBox").tag("torbox")
@@ -249,16 +249,16 @@ struct SettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Editar filas")
-                        Text("Ordena, oculta, añade o renombra las filas del Inicio")
+                        Text("Ordena, oculta, aÃ±ade o renombra las filas del Inicio")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
 
-            Section("Catálogo") {
+            Section("CatÃ¡logo") {
                 TextField("API key TMDB", text: $store.settings.tmdbKey)
                 TextField("Idioma (es-ES)", text: $store.settings.language)
-                TextField("Región (ES)", text: $store.settings.region)
+                TextField("RegiÃ³n (ES)", text: $store.settings.region)
             }
             Section("Fuentes") {
                 Toggle("Torrentio", isOn: $store.settings.torrentio)
@@ -266,17 +266,28 @@ struct SettingsView: View {
                 Toggle("Peerflix", isOn: $store.settings.peerflix)
                 TextField("Manifest extra", text: $store.settings.extraManifest)
                 TextField("PeLis manifest URL (opcional)", text: $store.settings.pelisManifest)
-                Toggle("Priorizar fuentes en español", isOn: $store.settings.onlySpanish)
+                Toggle("Priorizar fuentes en espaÃ±ol", isOn: $store.settings.onlySpanish)
             }
             Section("Reproductor") {
-                Toggle("Tráiler automático", isOn: $store.settings.autoTrailer)
-                Toggle("Sonido en tráiler", isOn: $store.settings.trailerSound)
-                HStack { Text("Tamaño subtítulos"); Spacer(); Text("\(Int(store.settings.subtitleSize))") }
+                Toggle("TrÃ¡iler automÃ¡tico", isOn: $store.settings.autoTrailer)
+                Toggle("Sonido en trÃ¡iler", isOn: $store.settings.trailerSound)
+                HStack { Text("TamaÃ±o subtÃ­tulos"); Spacer(); Text("\(Int(store.settings.subtitleSize))") }
                 Slider(value: $store.settings.subtitleSize, in: 14...40, step: 1)
+            }
+            Section("Diagnóstico") {
+                NavigationLink {
+                    LogView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ver log")
+                        Text("Ver/copiar eventos para diagnosticar errores")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             Section("Acerca de") {
                 Text("Ker0n3 Media").font(.headline)
-                Text("Port iOS (SwiftUI) basado en la app Android de Ker0n3. Este producto usa la API de TMDB pero no está avalado ni certificado por TMDB.")
+                Text("Port iOS (SwiftUI) basado en la app Android de Ker0n3. Este producto usa la API de TMDB pero no estÃ¡ avalado ni certificado por TMDB.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("Ajustes")
@@ -288,3 +299,5 @@ struct SettingsView: View {
         return linked.map(\.label).joined(separator: ", ")
     }
 }
+
+
