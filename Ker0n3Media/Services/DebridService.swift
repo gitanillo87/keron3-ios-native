@@ -67,17 +67,34 @@ final class DebridService {
     private func resolveAllDebrid(magnet: String, key: String) async throws -> URL {
         let up = try await json(URL(string: "https://api.alldebrid.com/v4/magnet/upload?agent=keron3&apikey=\(key)&magnets[]=\(magnet.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!)
         appLog("AD upload resp: \(up.keys.sorted())"); guard let data = up["data"] as? [String:Any], let magnets = data["magnets"] as? [[String:Any]], let id = magnets.first?["id"] as? Int else { appLog("AD upload inesperado: \(up)"); throw DebridError.message("AllDebrid no aceptó el magnet.") }
+        appLog("AD magnet id=\(id)")
         for _ in 0..<60 {
             let st = try await json(URL(string: "https://api.alldebrid.com/v4/magnet/status?agent=keron3&apikey=\(key)&id=\(id)")!)
-            let d = ((st["data"] as? [String:Any])?["magnets"] as? [String:Any]) ?? [:]
-            let status = (d["status"] as? String ?? "").lowercased(); appLog("AD status=\(status) id=\(id)")
-            if status == "ready" {
+            let dataObj = st["data"] as? [String: Any] ?? [:]
+            let d: [String: Any]
+            if let m = dataObj["magnets"] as? [String: Any] {
+                d = m
+            } else if let arr = dataObj["magnets"] as? [[String: Any]] {
+                d = arr.first(where: { ($0["id"] as? Int) == id || ($0["id"] as? NSNumber)?.intValue == id }) ?? arr.first ?? [:]
+            } else {
+                // algunas respuestas traen el magnet directo en data
+                d = dataObj["status"] != nil ? dataObj : [:]
+            }
+            let status = (d["status"] as? String ?? "").lowercased()
+            let statusCode = (d["statusCode"] as? NSNumber)?.intValue ?? -1
+            appLog("AD status=\(status) code=\(statusCode) id=\(id)")
+            if status == "ready" || statusCode == 4 {
                 let links = (d["links"] as? [[String:Any]] ?? []).compactMap { $0["link"] as? String }
-                appLog("AD links=\(links.count)"); guard let link = links.first else { throw DebridError.message("AllDebrid no devolvió enlaces.") }
+                appLog("AD links=\(links.count)")
+                guard let link = links.first else { throw DebridError.message("AllDebrid no devolvió enlaces.") }
                 let un = try await json(URL(string: "https://api.alldebrid.com/v4/link/unlock?agent=keron3&apikey=\(key)&link=\(link.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!)
                 let final = ((un["data"] as? [String:Any])?["link"] as? String) ?? link
                 guard let u = URL(string: final) else { throw DebridError.message("Enlace inválido.") }
                 return u
+            }
+            if status.contains("error") || statusCode >= 5 {
+                appLog("AD error status=\(status) code=\(statusCode) raw=\(d)")
+                throw DebridError.message("AllDebrid: \(status.isEmpty ? "error \(statusCode)" : status)")
             }
             try await Task.sleep(nanoseconds: 2_000_000_000)
         }
@@ -121,5 +138,6 @@ final class DebridService {
         throw DebridError.message("TorBox tardó demasiado.")
     }
 }
+
 
 
