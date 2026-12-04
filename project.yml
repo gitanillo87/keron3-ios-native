@@ -1,8 +1,12 @@
-name: Ker0n3Media
+﻿name: Ker0n3Media
 options:
   bundleIdPrefix: com.ker0n3
   deploymentTarget:
     iOS: "16.0"
+packages:
+  VLCKitSPM:
+    url: https://github.com/tylerjonesio/vlckit-spm
+    from: 3.6.0
 settings:
   base:
     SWIFT_VERSION: 5.9
@@ -24,6 +28,9 @@ targets:
     resources:
       - path: Ker0n3Media/Resources
       - path: Ker0n3Media/Assets.xcassets
+    dependencies:
+      - package: VLCKitSPM
+        product: VLCKitSPM
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
