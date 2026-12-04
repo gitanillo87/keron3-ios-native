@@ -1,0 +1,43 @@
+name: Build iOS (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build archive (unsigned)
+        run: |
+          xcodebuild \
+            -scheme Ker0n3Media \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Ker0n3Media.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Create unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Ker0n3Media.xcarchive/Products/Applications/Ker0n3Media.app Payload/
+          zip -qry Ker0n3Media-unsigned.ipa Payload
+          ls -lah Ker0n3Media-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ker0n3Media-unsigned-ipa
+          path: Ker0n3Media-unsigned.ipa
