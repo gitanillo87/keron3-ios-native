@@ -117,7 +117,11 @@ struct SourcesSheet: View {
             .toolbar { ToolbarItem(placement:.cancellationAction) { if resolving { ProgressView() } } }
             .task { await load() }
             .fullScreenCover(item: Binding(get: { playerURL.map { PlayerItem(url: $0) } }, set: { _ in playerURL = nil })) { item in
+                #if canImport(VLCKitSPM) || canImport(MobileVLCKit)
+                VLCPlayerView(url: item.url)
+                #else
                 PlayerView(url: item.url)
+                #endif
             }
         }
     }
@@ -140,83 +144,68 @@ struct SourcesSheet: View {
 struct PlayerView: View {
     let url: URL
     @Environment(\.dismiss) var dismiss
+    @State private var player: AVPlayer? = nil
+
     var body: some View {
-        ZStack(alignment:.topLeading) {
-            VideoPlayer(player: AVPlayer(url: url)).ignoresSafeArea()
-            Button("Cerrar") { dismiss() }.padding().background(.black.opacity(0.5)).clipShape(Capsule()).padding()
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+            if let player {
+                VideoPlayer(player: player).ignoresSafeArea()
+            }
+            VStack {
+                HStack {
+                    Button("Cerrar") { player?.pause(); dismiss() }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.black.opacity(0.6)).clipShape(Capsule())
+                    Spacer()
+                }
+                Spacer()
+                VStack(spacing: 10) {
+                    Text("Si no reproduce (MKV/4K), ábrelo en un reproductor externo.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Button("Abrir en VLC") { openInVLC() }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(.orange.opacity(0.85)).clipShape(Capsule())
+                        Button("Abrir en Infuse") { openInInfuse() }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(.purple.opacity(0.85)).clipShape(Capsule())
+                    }
+                    Button("Copiar enlace") {
+                        UIPasteboard.general.string = url.absoluteString
+                        appLog("Player: enlace copiado")
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.white.opacity(0.2)).clipShape(Capsule())
+                }
+                .font(.subheadline.bold())
+                .padding(.bottom, 24)
+            }
+            .padding()
+        }
+        .onAppear {
+            let p = AVPlayer(url: url)
+            player = p
+            p.play()
+            appLog("Player: intentando reproducir \(url.absoluteString.prefix(120))")
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    private func openInVLC() {
+        let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url.absoluteString
+        if let vlc = URL(string: "vlc-x-callback://x-callback-url/stream?url=\(encoded)") {
+            appLog("Player: abriendo en VLC")
+            UIApplication.shared.open(vlc)
         }
     }
-}
 
-struct FavoritesView: View {
-    @EnvironmentObject var store: AppStore
-    var body: some View {
-        List {
-            if store.favorites.isEmpty { Text("No has aÃ±adido nada a Mi lista.").foregroundStyle(.secondary) }
-            ForEach(store.favorites) { fav in
-                NavigationLink(destination: DetailView(kind: fav.kind, id: fav.tmdbId, title: fav.title)) {
-                    HStack {
-                        AsyncImage(url: TMDBService.shared.image(fav.posterPath, size:"w185")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
-                            .frame(width:50,height:75).clipShape(RoundedRectangle(cornerRadius:6))
-                        VStack(alignment:.leading) { Text(fav.title).bold(); Text(fav.kind == "movie" ? "PelÃ­cula" : "Serie").font(.caption).foregroundStyle(.secondary) }
-                    }
-                }
-            }.onDelete { idx in store.favorites.remove(atOffsets: idx) }
-        }.navigationTitle("Mi lista")
-    }
-}
-
-struct SearchView: View {
-    @EnvironmentObject var store: AppStore
-    @State private var query = ""
-    @State private var results: [TMDBItem] = []
-    @State private var loading = false
-
-    var body: some View {
-        List {
-            if loading { ProgressView("Buscandoâ€¦") }
-            ForEach(results) { item in
-                NavigationLink(destination: DetailView(kind: item.kind, id: item.id, title: item.displayTitle)) {
-                    HStack(spacing:12) {
-                        AsyncImage(url: TMDBService.shared.image(item.posterPath, size:"w185")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
-                            .frame(width:55, height:82).clipShape(RoundedRectangle(cornerRadius:8))
-                        VStack(alignment:.leading, spacing:4) {
-                            Text(item.displayTitle).bold()
-                            Text((item.kind == "movie" ? "PelÃ­cula" : "Serie") + (item.year.isEmpty ? "" : " Â· \(item.year)")).font(.caption).foregroundStyle(.secondary)
-                            Text(item.overview ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                }
-            }
+    private func openInInfuse() {
+        let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url.absoluteString
+        if let infuse = URL(string: "infuse://x-callback-url/play?url=\(encoded)") {
+            appLog("Player: abriendo en Infuse")
+            UIApplication.shared.open(infuse)
         }
-        .navigationTitle("Buscar")
-        .searchable(text: $query, prompt: "Busca pelÃ­culas y series")
-        .onSubmit(of: .search) { Task { await runSearch() } }
-    }
-
-    func runSearch() async {
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        loading = true
-        results = (try? await TMDBService.shared.search(query, settings: store.settings)) ?? []
-        loading = false
-    }
-}
-
-struct HistoryView: View {
-    @EnvironmentObject var store: AppStore
-    var body: some View {
-        List {
-            if store.history.isEmpty { Text("TodavÃ­a no hay historial.").foregroundStyle(.secondary) }
-            ForEach(store.history) { h in
-                NavigationLink(destination: DetailView(kind: h.kind, id: h.tmdbId, title: h.title)) {
-                    HStack {
-                        AsyncImage(url: TMDBService.shared.image(h.posterPath, size:"w185")) { img in img.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
-                            .frame(width:50,height:75).clipShape(RoundedRectangle(cornerRadius:6))
-                        VStack(alignment:.leading) { Text(h.title).bold(); Text(h.kind == "movie" ? "PelÃ­cula" : "Serie").font(.caption).foregroundStyle(.secondary) }
-                    }
-                }
-            }
-        }.navigationTitle("Seguir viendo")
     }
 }
 
@@ -299,5 +288,7 @@ struct SettingsView: View {
         return linked.map(\.label).joined(separator: ", ")
     }
 }
+
+
 
 
