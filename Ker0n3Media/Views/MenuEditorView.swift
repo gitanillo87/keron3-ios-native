@@ -26,7 +26,7 @@ struct MenuEditorView: View {
                             toggle(row)
                         } label: {
                             Image(systemName: row.enabled ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(row.enabled ? .green : .secondary)
+                                .foregroundStyle(row.enabled ? Color.green : Color.secondary)
                                 .font(.title3)
                         }
                         .buttonStyle(.plain)
@@ -212,3 +212,4 @@ struct AddMenuRowView: View {
         .onAppear { catalog = AppStore.loadCatalog() }
     }
 }
+

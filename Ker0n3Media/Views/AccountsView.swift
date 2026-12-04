@@ -27,11 +27,11 @@ struct AccountsView: View {
                                  ? (store.settings.traktUser.isEmpty ? "Vinculado" : store.settings.traktUser)
                                  : "Sin vincular")
                                 .font(.caption)
-                                .foregroundStyle(store.settings.traktEnabled ? .green : .secondary)
+                                .foregroundStyle(store.settings.traktEnabled ? Color.green : Color.secondary)
                         }
                         Spacer()
                         Image(systemName: store.settings.traktEnabled ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(store.settings.traktEnabled ? .green : .secondary)
+                            .foregroundStyle(store.settings.traktEnabled ? Color.green : Color.secondary)
                     }
                 }
             }
@@ -45,7 +45,7 @@ struct AccountsView: View {
                             Text("MDBList").font(.body)
                             Text(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sin vincular" : "Vinculado")
                                 .font(.caption)
-                                .foregroundStyle(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .green)
+                                .foregroundStyle(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.green)
                         }
                         Spacer()
                     }
@@ -64,7 +64,7 @@ struct AccountsView: View {
                     Text(p.label).font(.body)
                     Text(store.accountStatus(p))
                         .font(.caption)
-                        .foregroundStyle(store.isLinked(p) ? .green : .secondary)
+                        .foregroundStyle(store.isLinked(p) ? Color.green : Color.secondary)
                 }
                 Spacer()
                 if store.isLinked(p) {
@@ -89,7 +89,7 @@ struct AccountDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(provider.label).font(.title3.bold())
                     Text(store.accountStatus(provider))
-                        .foregroundStyle(store.isLinked(provider) ? .green : .secondary)
+                        .foregroundStyle(store.isLinked(provider) ? Color.green : Color.secondary)
                 }.padding(.vertical, 4)
             }
 
@@ -231,7 +231,7 @@ struct AllDebridPinView: View {
                 HStack(spacing: 12) {
                     if polling && !done { ProgressView() }
                     Text(status)
-                        .foregroundStyle(done ? .green : .primary)
+                        .foregroundStyle(done ? Color.green : Color.primary)
                 }
                 if let error {
                     Text(error).foregroundStyle(.red).font(.footnote)
@@ -454,3 +454,5 @@ struct MDBListAccountView: View {
         .navigationTitle("MDBList")
     }
 }
+
+
