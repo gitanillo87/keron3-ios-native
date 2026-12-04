@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 enum DebridError: LocalizedError {
     case message(String)
@@ -10,30 +10,44 @@ final class DebridService {
 
     func resolve(_ source: SourceItem, settings: AppSettings) async throws -> URL {
         let direct = source.url
-        if settings.provider == "none" {
-            if let u = URL(string: direct), direct.hasPrefix("http") { return u }
-            throw DebridError.message("La fuente es un magnet y no hay servicio de descarga configurado.")
+        let provider = resolvedProvider(settings)
+
+        if provider == nil {
+            if let u = URL(string: direct), direct.hasPrefix("http"), !direct.hasPrefix("magnet:") { return u }
+            throw DebridError.message("No hay ninguna cuenta de descarga vinculada. Añade una en Ajustes > Cuentas.")
         }
-        let key = providerKey(settings)
+        guard let provider else {
+            throw DebridError.message("No hay ninguna cuenta de descarga vinculada. Añade una en Ajustes > Cuentas.")
+        }
+
+        let key = PlayAccount.key(for: provider, settings: settings)
         if key.isEmpty {
-            if let u = URL(string: direct), direct.hasPrefix("http") { return u }
-            throw DebridError.message("Falta la clave del proveedor en Ajustes.")
+            if let u = URL(string: direct), direct.hasPrefix("http"), !direct.hasPrefix("magnet:") { return u }
+            throw DebridError.message("Falta la clave de \(provider.label) en Ajustes > Cuentas.")
         }
         if direct.hasPrefix("http"), !direct.hasPrefix("magnet:"), source.infoHash.isEmpty {
             if let u = URL(string: direct) { return u }
         }
         let magnet = source.infoHash.isEmpty ? direct : "magnet:?xt=urn:btih:\(source.infoHash)&dn=\(source.title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Ker0n3")"
         guard magnet.hasPrefix("magnet:") else { throw DebridError.message("La fuente no tiene magnet/enlace válido.") }
-        switch settings.provider {
-        case "alldebrid": return try await resolveAllDebrid(magnet: magnet, key: key)
-        case "realdebrid": return try await resolveRealDebrid(magnet: magnet, key: key)
-        case "torbox": return try await resolveTorbox(magnet: magnet, key: key)
-        default: throw DebridError.message("Proveedor no soportado.")
+        switch provider {
+        case .alldebrid: return try await resolveAllDebrid(magnet: magnet, key: key)
+        case .realdebrid: return try await resolveRealDebrid(magnet: magnet, key: key)
+        case .torbox: return try await resolveTorbox(magnet: magnet, key: key)
         }
     }
 
-    private func providerKey(_ s: AppSettings) -> String {
-        switch s.provider { case "alldebrid": return s.adKey; case "realdebrid": return s.rdKey; case "torbox": return s.tbKey; default: return "" }
+    /// Resuelve qué proveedor usar: "auto" = primero vinculado (orden Android); uno concreto; "none" = ninguno.
+    private func resolvedProvider(_ s: AppSettings) -> PlayProvider? {
+        switch s.provider {
+        case "none": return nil
+        case "auto": return PlayAccount.anyLinked(settings: s) ? PlayAccount.active(settings: s) : nil
+        case "alldebrid": return .alldebrid
+        case "realdebrid": return .realdebrid
+        case "torbox": return .torbox
+        default:
+            return PlayAccount.anyLinked(settings: s) ? PlayAccount.active(settings: s) : nil
+        }
     }
 
     private func json(_ url: URL, method: String = "GET", headers: [String:String] = [:], body: Data? = nil) async throws -> [String: Any] {

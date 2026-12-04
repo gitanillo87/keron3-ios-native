@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import SwiftUI
 
 struct AppSettings: Codable {
@@ -10,17 +10,57 @@ struct AppSettings: Codable {
     var torrentio: Bool = true
     var extraManifest: String = ""
     var pelisManifest: String = ""
-    var provider: String = "alldebrid" // alldebrid|realdebrid|torbox|none
+    var provider: String = "auto" // auto|alldebrid|realdebrid|torbox|none
     var adKey: String = ""
     var rdKey: String = ""
     var tbKey: String = ""
+    // Nombres/estado de cuenta (como Android k3_*_user)
+    var adUser: String = ""
+    var rdUser: String = ""
+    var tbUser: String = ""
     var onlySpanish: Bool = true
-    // Opciones extra para parecerse a Android
+    // Opciones extra
     var mdblistKey: String = ""
     var traktEnabled: Bool = false
+    var traktUser: String = ""
     var autoTrailer: Bool = true
     var trailerSound: Bool = false
     var subtitleSize: Double = 22
+
+    enum CodingKeys: String, CodingKey {
+        case tmdbKey, language, region, torrentioProviders, peerflix, torrentio, extraManifest, pelisManifest
+        case provider, adKey, rdKey, tbKey, adUser, rdUser, tbUser
+        case onlySpanish, mdblistKey, traktEnabled, traktUser, autoTrailer, trailerSound, subtitleSize
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        tmdbKey = try c.decodeIfPresent(String.self, forKey: .tmdbKey) ?? d.tmdbKey
+        language = try c.decodeIfPresent(String.self, forKey: .language) ?? d.language
+        region = try c.decodeIfPresent(String.self, forKey: .region) ?? d.region
+        torrentioProviders = try c.decodeIfPresent(String.self, forKey: .torrentioProviders) ?? d.torrentioProviders
+        peerflix = try c.decodeIfPresent(Bool.self, forKey: .peerflix) ?? d.peerflix
+        torrentio = try c.decodeIfPresent(Bool.self, forKey: .torrentio) ?? d.torrentio
+        extraManifest = try c.decodeIfPresent(String.self, forKey: .extraManifest) ?? d.extraManifest
+        pelisManifest = try c.decodeIfPresent(String.self, forKey: .pelisManifest) ?? d.pelisManifest
+        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? d.provider
+        adKey = try c.decodeIfPresent(String.self, forKey: .adKey) ?? d.adKey
+        rdKey = try c.decodeIfPresent(String.self, forKey: .rdKey) ?? d.rdKey
+        tbKey = try c.decodeIfPresent(String.self, forKey: .tbKey) ?? d.tbKey
+        adUser = try c.decodeIfPresent(String.self, forKey: .adUser) ?? d.adUser
+        rdUser = try c.decodeIfPresent(String.self, forKey: .rdUser) ?? d.rdUser
+        tbUser = try c.decodeIfPresent(String.self, forKey: .tbUser) ?? d.tbUser
+        onlySpanish = try c.decodeIfPresent(Bool.self, forKey: .onlySpanish) ?? d.onlySpanish
+        mdblistKey = try c.decodeIfPresent(String.self, forKey: .mdblistKey) ?? d.mdblistKey
+        traktEnabled = try c.decodeIfPresent(Bool.self, forKey: .traktEnabled) ?? d.traktEnabled
+        traktUser = try c.decodeIfPresent(String.self, forKey: .traktUser) ?? d.traktUser
+        autoTrailer = try c.decodeIfPresent(Bool.self, forKey: .autoTrailer) ?? d.autoTrailer
+        trailerSound = try c.decodeIfPresent(Bool.self, forKey: .trailerSound) ?? d.trailerSound
+        subtitleSize = try c.decodeIfPresent(Double.self, forKey: .subtitleSize) ?? d.subtitleSize
+    }
 }
 
 @MainActor
@@ -28,12 +68,16 @@ final class AppStore: ObservableObject {
     @Published var settings: AppSettings { didSet { save(settings, key: "settings") } }
     @Published var favorites: [FavoriteItem] { didSet { save(favorites, key: "favorites") } }
     @Published var history: [HistoryItem] { didSet { save(history, key: "history") } }
+    @Published var homeMenu: HomeMenuConfig { didSet { persistHomeMenu(homeMenu) } }
 
     init() {
         settings = Self.load("settings") ?? AppSettings()
         favorites = Self.load("favorites") ?? []
         history = Self.load("history") ?? []
+        homeMenu = HomeMenuStore.load() ?? HomeMenuStore.merged(saved: nil, file: Self.loadCatalog())
     }
+
+    // MARK: Favorites / history
 
     func isFavorite(kind: String, id: Int) -> Bool { favorites.contains { $0.kind == kind && $0.tmdbId == id } }
     func toggleFavorite(_ item: FavoriteItem) {
@@ -46,11 +90,101 @@ final class AppStore: ObservableObject {
         if history.count > 100 { history = Array(history.prefix(100)) }
     }
 
+    // MARK: Home menu
+
+    func visibleHomeRows() -> [HomeRowConfig] {
+        homeMenu.rows.filter { $0.enabled }
+    }
+
+    func resetHomeMenu() {
+        homeMenu = HomeMenuStore.defaultConfig(from: Self.loadCatalog())
+    }
+
+    func moveHomeRows(from source: IndexSet, to destination: Int) {
+        homeMenu.rows.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func removeHomeRow(at offsets: IndexSet) {
+        for i in offsets {
+            let row = homeMenu.rows[i]
+            if !row.isCustom { homeMenu.deletedDefaults.append(row.key) }
+        }
+        homeMenu.rows.remove(atOffsets: offsets)
+    }
+
+    func addHomeRow(def: CatalogDef) {
+        guard !homeMenu.rows.contains(where: { $0.key == def.key }) else { return }
+        guard homeMenu.rows.count < HomeMenuConfig.maxRows else { return }
+        homeMenu.rows.append(HomeRowConfig(
+            key: def.key, label: def.label, kind: def.kind, ep: def.ep, extra: def.extra,
+            enabled: true, isCustom: false, originalLabel: def.label
+        ))
+        homeMenu.deletedDefaults.removeAll { $0 == def.key }
+    }
+
+    func addCustomHomeRow(label: String, def: CatalogDef) {
+        guard homeMenu.rows.count < HomeMenuConfig.maxRows else { return }
+        // crea una fila custom basada en una def del catálogo
+        let base = def.key
+        var newKey = "custom-\(base)"
+        var n = 2
+        let existing = Set(homeMenu.rows.map { $0.key })
+        while existing.contains(newKey) { newKey = "custom-\(base)-\(n)"; n += 1 }
+        homeMenu.rows.append(HomeRowConfig(
+            key: newKey, label: label.isEmpty ? def.label : label, kind: def.kind, ep: def.ep, extra: def.extra,
+            enabled: true, isCustom: true, originalLabel: def.label
+        ))
+    }
+
+    // MARK: Accounts helpers
+
+    func isLinked(_ p: PlayProvider) -> Bool { PlayAccount.isLinked(p, settings: settings) }
+
+    func accountStatus(_ p: PlayProvider) -> String {
+        let key = PlayAccount.key(for: p, settings: settings)
+        if key.isEmpty { return "Sin vincular" }
+        let name = PlayAccount.userName(for: p, settings: settings)
+        return name.isEmpty ? AccountFormat.linked : name
+    }
+
+    func setAccountKey(_ p: PlayProvider, key: String, user: String) {
+        switch p {
+        case .alldebrid:
+            settings.adKey = key
+            settings.adUser = user
+        case .realdebrid:
+            settings.rdKey = key
+            settings.rdUser = user
+        case .torbox:
+            settings.tbKey = key
+            settings.tbUser = user
+        }
+    }
+
+    func clearAccount(_ p: PlayProvider) {
+        setAccountKey(p, key: "", user: "")
+    }
+
+    // MARK: Persistence
+
+    private func persistHomeMenu(_ config: HomeMenuConfig) {
+        HomeMenuStore.save(config)
+    }
+
     private func save<T: Encodable>(_ value: T, key: String) {
         if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
     }
     private static func load<T: Decodable>(_ key: String) -> T? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func loadCatalog() -> CatalogFile {
+        guard let url = Bundle.main.url(forResource: "listas", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(CatalogFile.self, from: data) else {
+            return CatalogFile(lists: [], groups: [])
+        }
+        return file
     }
 }
