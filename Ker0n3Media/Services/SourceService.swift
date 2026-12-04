@@ -1,4 +1,4 @@
-﻿import Foundation
+import Foundation
 
 struct StremioStream: Decodable { let name: String?; let title: String?; let description: String?; let url: String?; let infoHash: String?; let fileIdx: Int? }
 struct StremioStreamResponse: Decodable { let streams: [StremioStream]? }
@@ -72,7 +72,7 @@ final class SourceService {
             if code == 404 { appLog("SourceService: \(name) 404 (sin resultados)"); return [] }
             guard (200...299).contains(code) else { appLog("SourceService: \(name) HTTP \(code)"); return [] }
             let res = try JSONDecoder().decode(StremioStreamResponse.self, from: data)
-            let items = (res.streams ?? []).compactMap { s in
+            let items = (res.streams ?? []).compactMap { (s: StremioStream) -> SourceItem? in
                 let raw = (s.title ?? s.description ?? "").replacingOccurrences(of: "\n", with: " ")
                 let addon = (s.name ?? name).replacingOccurrences(of: "\n", with: " ")
                 let hash = (s.infoHash ?? "").lowercased()
