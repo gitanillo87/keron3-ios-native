@@ -72,13 +72,27 @@ final class DebridService {
             let st = try await json(URL(string: "https://api.alldebrid.com/v4/magnet/status?agent=keron3&apikey=\(key)&id=\(id)")!)
             let dataObj = st["data"] as? [String: Any] ?? [:]
             let d: [String: Any]
-            if let m = dataObj["magnets"] as? [String: Any] {
-                d = m
-            } else if let arr = dataObj["magnets"] as? [[String: Any]] {
+            if let arr = dataObj["magnets"] as? [[String: Any]] {
                 d = arr.first(where: { ($0["id"] as? Int) == id || ($0["id"] as? NSNumber)?.intValue == id }) ?? arr.first ?? [:]
+            } else if let m = dataObj["magnets"] as? [String: Any] {
+                // puede ser el magnet directo, o un dict keyed por id
+                if m["status"] != nil || m["statusCode"] != nil || m["links"] != nil {
+                    d = m
+                } else if let byId = m[String(id)] as? [String: Any] {
+                    d = byId
+                } else {
+                    // buscar cualquier valor que parezca un magnet
+                    let found = m.values.compactMap { $0 as? [String: Any] }.first(where: { ($0["id"] as? NSNumber)?.intValue == id || $0["status"] != nil })
+                    d = found ?? m
+                }
+            } else if dataObj["status"] != nil {
+                d = dataObj
             } else {
-                // algunas respuestas traen el magnet directo en data
-                d = dataObj["status"] != nil ? dataObj : [:]
+                d = [:]
+                appLog("AD status raw keys data=\(dataObj.keys.sorted()) magnetsType=\(type(of: dataObj["magnets"] as Any))")
+            }
+            if d["status"] == nil && d["statusCode"] == nil {
+                appLog("AD status sin campos. keys=\(d.keys.sorted())")
             }
             let status = (d["status"] as? String ?? "").lowercased()
             let statusCode = (d["statusCode"] as? NSNumber)?.intValue ?? -1
