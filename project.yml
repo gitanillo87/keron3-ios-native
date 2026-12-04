@@ -28,14 +28,14 @@ targets:
     resources:
       - path: Ker0n3Media/Resources
       - path: Ker0n3Media/Assets.xcassets
-    dependencies:
-      - package: VLCKitSPM
-        product: VLCKitSPM
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: VLCKitSPM
+        product: VLCKitSPM
 schemes:
   Ker0n3Media:
     build:
