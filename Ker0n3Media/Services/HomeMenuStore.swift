@@ -23,28 +23,52 @@ struct HomeMenuConfig: Codable {
     static let maxRows = 18
 }
 
-enum HomeMenuStore {
-    private static let key = "home_menu_config"
+enum MenuScope: String, CaseIterable, Identifiable {
+    case home, movies, series
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: return "Inicio"
+        case .movies: return "Películas"
+        case .series: return "Series"
+        }
+    }
+    var storageKey: String {
+        switch self {
+        case .home: return "home_menu_config"
+        case .movies: return "movies_menu_config"
+        case .series: return "series_menu_config"
+        }
+    }
+}
 
-    static func load() -> HomeMenuConfig? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+enum HomeMenuStore {
+    static func load(scope: MenuScope = .home) -> HomeMenuConfig? {
+        guard let data = UserDefaults.standard.data(forKey: scope.storageKey) else { return nil }
         return try? JSONDecoder().decode(HomeMenuConfig.self, from: data)
     }
 
-    static func save(_ config: HomeMenuConfig) {
+    static func save(_ config: HomeMenuConfig, scope: MenuScope = .home) {
         if let data = try? JSONEncoder().encode(config) {
-            UserDefaults.standard.set(data, forKey: key)
+            UserDefaults.standard.set(data, forKey: scope.storageKey)
         }
     }
 
-    static func reset() {
-        UserDefaults.standard.removeObject(forKey: key)
+    static func reset(scope: MenuScope = .home) {
+        UserDefaults.standard.removeObject(forKey: scope.storageKey)
     }
 
     /// Construye la config por defecto a partir del listas.json del bundle.
-    static func defaultConfig(from file: CatalogFile) -> HomeMenuConfig {
+    static func defaultConfig(from file: CatalogFile, scope: MenuScope = .home) -> HomeMenuConfig {
         let rows = file.lists
             .filter { isSupported(ep: $0.ep) }
+            .filter { def in
+                switch scope {
+                case .home: return true
+                case .movies: return def.kind == "movie"
+                case .series: return def.kind == "tv"
+                }
+            }
             .map { def in
                 HomeRowConfig(
                     key: def.key,
@@ -60,18 +84,16 @@ enum HomeMenuStore {
         return HomeMenuConfig(rows: rows, deletedDefaults: [])
     }
 
-    /// Fusiona la config guardada con el catálogo actual (por si el catálogo trae filas nuevas).
-    static func merged(saved: HomeMenuConfig?, file: CatalogFile) -> HomeMenuConfig {
-        let defaults = defaultConfig(from: file)
+    /// Fusiona la config guardada con el catalogo actual (por si trae filas nuevas).
+    static func merged(saved: HomeMenuConfig?, file: CatalogFile, scope: MenuScope = .home) -> HomeMenuConfig {
+        let defaults = defaultConfig(from: file, scope: scope)
         guard var saved else { return defaults }
         let savedKeys = Set(saved.rows.map { $0.key })
         let deleted = Set(saved.deletedDefaults)
-        // Añadir filas nuevas del catálogo que no estén guardadas ni borradas
         let newOnes = defaults.rows.filter { !savedKeys.contains($0.key) && !deleted.contains($0.key) }
         if !newOnes.isEmpty {
             saved.rows.append(contentsOf: newOnes)
         }
-        // Quitar filas que ya no existen en el catálogo y no son custom
         let defaultKeys = Set(defaults.rows.map { $0.key })
         saved.rows.removeAll { !$0.isCustom && !defaultKeys.contains($0.key) }
         return saved
