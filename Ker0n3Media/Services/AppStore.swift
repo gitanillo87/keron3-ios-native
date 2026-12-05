@@ -26,11 +26,15 @@ struct AppSettings: Codable {
     var autoTrailer: Bool = true
     var trailerSound: Bool = false
     var subtitleSize: Double = 22
+    // Reproduccion
+    var autoPlaySource: Bool = false
+    var excludedQualities: String = "" // coma-separado: cam,sd,720p,1080p,2160p
 
     enum CodingKeys: String, CodingKey {
         case tmdbKey, language, region, torrentioProviders, peerflix, torrentio, extraManifest, pelisManifest
         case provider, adKey, rdKey, tbKey, adUser, rdUser, tbUser
         case onlySpanish, mdblistKey, traktEnabled, traktUser, autoTrailer, trailerSound, subtitleSize
+        case autoPlaySource, excludedQualities
     }
 
     init() {}
@@ -60,6 +64,8 @@ struct AppSettings: Codable {
         autoTrailer = try c.decodeIfPresent(Bool.self, forKey: .autoTrailer) ?? d.autoTrailer
         trailerSound = try c.decodeIfPresent(Bool.self, forKey: .trailerSound) ?? d.trailerSound
         subtitleSize = try c.decodeIfPresent(Double.self, forKey: .subtitleSize) ?? d.subtitleSize
+        autoPlaySource = try c.decodeIfPresent(Bool.self, forKey: .autoPlaySource) ?? d.autoPlaySource
+        excludedQualities = try c.decodeIfPresent(String.self, forKey: .excludedQualities) ?? d.excludedQualities
     }
 }
 
