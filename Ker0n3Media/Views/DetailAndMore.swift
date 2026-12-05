@@ -363,8 +363,10 @@ final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             case .playing: self.statusText = "Reproduciendo"
             case .paused: self.statusText = "Pausado"
             case .stopped: self.statusText = "Detenido"
+            case .stopping: self.statusText = "Deteniendo..."
             case .ended: self.statusText = "Finalizado"
             case .error: self.statusText = "Error"
+            case .esAdded: self.statusText = "Cargando pistas..."
             @unknown default: self.statusText = "Estado \(state.rawValue)"
             }
             self.syncTime()
@@ -388,8 +390,8 @@ final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if pos.isFinite { position = pos }
         let t = player.time
         let remaining = player.remainingTime
-        timeText = t?.stringValue ?? "--:--"
-        remainingText = remaining?.stringValue ?? "--:--"
+        timeText = t.stringValue
+        remainingText = remaining.stringValue
         isPlaying = player.isPlaying
     }
 }
