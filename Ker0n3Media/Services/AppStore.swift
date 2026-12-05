@@ -115,6 +115,39 @@ final class AppStore: ObservableObject {
         homeMenu.rows.filter { $0.enabled }
     }
 
+    func menuConfig(for scope: MenuScope) -> HomeMenuConfig {
+        switch scope { case .home: return homeMenu; case .movies: return moviesMenu; case .series: return seriesMenu }
+    }
+
+    func setMenuConfig(_ config: HomeMenuConfig, for scope: MenuScope) {
+        switch scope { case .home: homeMenu = config; case .movies: moviesMenu = config; case .series: seriesMenu = config }
+    }
+
+    func enabledDefs(for scope: MenuScope) -> [CatalogDef] {
+        menuConfig(for: scope).rows.filter { $0.enabled }.map { $0.toCatalogDef() }
+    }
+
+    func resetMenu(scope: MenuScope) {
+        setMenuConfig(HomeMenuStore.defaultConfig(from: Self.loadCatalog(), scope: scope), for: scope)
+    }
+
+    func moveRows(scope: MenuScope, from source: IndexSet, to destination: Int) {
+        var cfg = menuConfig(for: scope)
+        cfg.rows.move(fromOffsets: source, toOffset: destination)
+        setMenuConfig(cfg, for: scope)
+    }
+
+    func addRow(scope: MenuScope, def: CatalogDef) {
+        var cfg = menuConfig(for: scope)
+        guard !cfg.rows.contains(where: { $0.key == def.key }) else { return }
+        guard cfg.rows.count < HomeMenuConfig.maxRows else { return }
+        cfg.rows.append(HomeRowConfig(
+            key: def.key, label: def.label, kind: def.kind, ep: def.ep, extra: def.extra,
+            enabled: true, isCustom: false, originalLabel: def.label
+        ))
+        setMenuConfig(cfg, for: scope)
+    }
+
     func resetHomeMenu() {
         homeMenu = HomeMenuStore.defaultConfig(from: Self.loadCatalog())
     }

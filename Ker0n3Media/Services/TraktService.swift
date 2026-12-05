@@ -79,7 +79,7 @@ final class TraktService {
             let expires = Int64((json["expires_in"] as? Int) ?? 0)
             return .approved(accessToken: access, refreshToken: refresh, expiresIn: expires)
         case 400: return .pending
-        case 409: return .alreadyUsed()
+        case 409: return .expired
         case 410: return .expired
         case 418: return .denied
         case 429: return .slowDown
@@ -95,8 +95,6 @@ final class TraktService {
             return .pending
         }
     }
-
-    private func alreadyUsed() -> TraktPollResult { .expired }
 
     private func post(_ path: String, body: [String: String]) async throws -> (Data, URLResponse) {
         guard let url = URL(string: base + path) else { throw TraktServiceError.badResponse }
