@@ -20,15 +20,19 @@ struct HomeView: View {
 
                 ForEach(visibleRows) { row in
                     if let items = rows[row.key], !items.isEmpty {
+                        let def = row.toCatalogDef()
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(row.label).font(.title3.bold())
-                                    Text(row.kind == "movie" ? "Películas" : "Series")
+                                    Text(row.kind == "movie" ? "Pel�culas" : "Series")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                NavigationLink("Ver todo") { CatalogGridView(def: row.toCatalogDef()) }.font(.subheadline)
+                                NavigationLink(destination: CatalogGridView(def: def)) {
+                                    Text("Ver todo")
+                                }
+                                .font(.subheadline)
                             }.padding(.horizontal)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 12) {
@@ -46,14 +50,14 @@ struct HomeView: View {
                 if !loading && visibleRows.isEmpty {
                     VStack(spacing: 10) {
                         Text("No hay filas visibles").font(.headline)
-                        Text("Ve a Ajustes > Editar filas para activar o añadir filas.")
+                        Text("Ve a Ajustes > Editar filas para activar o a�adir filas.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 }
 
-                if loading { ProgressView("Cargando…").frame(maxWidth: .infinity).padding() }
+                if loading { ProgressView("Cargando.").frame(maxWidth: .infinity).padding() }
             }.padding(.bottom, 24)
         }
         .background(Color.black.ignoresSafeArea())
@@ -67,7 +71,6 @@ struct HomeView: View {
 
     func load() async {
         loading = true
-        // keep existing rows for smoothness, but reload configured ones
         var next: [String: [TMDBItem]] = [:]
         for row in visibleRows {
             let def = row.toCatalogDef()
@@ -94,7 +97,7 @@ struct HeroCard: View {
             .frame(height: 420).clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 8) {
-                Text(item.kind == "movie" ? "PELÍCULA DESTACADA" : "SERIE DESTACADA").font(.caption.bold()).foregroundStyle(.secondary)
+                Text(item.kind == "movie" ? "PEL�CULA DESTACADA" : "SERIE DESTACADA").font(.caption.bold()).foregroundStyle(.secondary)
                 Text(item.displayTitle).font(.system(size: 34, weight: .bold))
                 Text(item.overview ?? "").font(.subheadline).lineLimit(3).foregroundStyle(.secondary).frame(maxWidth: 500, alignment: .leading)
                 HStack { Label("Ver", systemImage: "play.fill").padding(.horizontal,16).padding(.vertical,10).background(.white).foregroundStyle(.black).clipShape(RoundedRectangle(cornerRadius: 10))
@@ -127,7 +130,7 @@ struct CatalogListView: View {
                 NavigationLink(def.label) { CatalogGridView(def: def) }
             }
         }
-        .navigationTitle(kind == "movie" ? "Películas" : "Series")
+        .navigationTitle(kind == "movie" ? "Pel�culas" : "Series")
         .task { await load() }
     }
     func load() async {
@@ -151,7 +154,7 @@ struct CatalogGridView: View {
                 }
             }.padding()
             if loading { ProgressView().padding() }
-            if !loading && !items.isEmpty { Button("Cargar más") { Task { await load(more: true) } }.padding() }
+            if !loading && !items.isEmpty { Button("Cargar m�s") { Task { await load(more: true) } }.padding() }
         }
         .navigationTitle(def.label)
         .task { await load(more: false) }
@@ -163,5 +166,142 @@ struct CatalogGridView: View {
             if more { items.append(contentsOf: res.results) } else { items = res.results }
         }
         loading = false
+    }
+}
+
+struct FavoritesView: View {
+    @EnvironmentObject var store: AppStore
+
+    var body: some View {
+        Group {
+            if store.favorites.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "heart").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text("Tu lista est� vac�a").font(.headline)
+                    Text("Guarda pel�culas y series desde su ficha.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+                        ForEach(store.favorites) { fav in
+                            NavigationLink(destination: DetailView(kind: fav.kind, id: fav.tmdbId, title: fav.title)) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    AsyncImage(url: TMDBService.shared.image(fav.posterPath, size: "w342")) { img in
+                                        img.resizable().scaledToFill()
+                                    } placeholder: { Color.gray.opacity(0.2) }
+                                    .frame(width: 140, height: 210).clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Text(fav.title).font(.caption.bold()).lineLimit(2).frame(width: 140, alignment: .leading)
+                                    Text(fav.year).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding()
+                }
+            }
+        }
+        .navigationTitle("Mi lista")
+    }
+}
+
+struct HistoryView: View {
+    @EnvironmentObject var store: AppStore
+
+    var body: some View {
+        Group {
+            if store.history.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text("Sin historial").font(.headline)
+                    Text("Lo que reproduzcas aparecer� aqu�.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(store.history) { item in
+                        NavigationLink(destination: DetailView(kind: item.kind, id: item.tmdbId, title: item.title)) {
+                            HStack(spacing: 12) {
+                                AsyncImage(url: TMDBService.shared.image(item.posterPath, size: "w185")) { img in
+                                    img.resizable().scaledToFill()
+                                } placeholder: { Color.gray.opacity(0.2) }
+                                .frame(width: 60, height: 90).clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.headline).lineLimit(2)
+                                    Text(item.kind == "movie" ? "Pel�cula" : "Serie").font(.caption).foregroundStyle(.secondary)
+                                    Text(item.year).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { idx in store.history.remove(atOffsets: idx) }
+                }
+            }
+        }
+        .navigationTitle("Historial")
+        .toolbar {
+            if !store.history.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Borrar") { store.history.removeAll() }
+                }
+            }
+        }
+    }
+}
+
+struct SearchView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var query = ""
+    @State private var results: [TMDBItem] = []
+    @State private var loading = false
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        List {
+            if loading {
+                HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
+            }
+            ForEach(results) { item in
+                NavigationLink(destination: DetailView(kind: item.kind, id: item.id, title: item.displayTitle)) {
+                    HStack(spacing: 12) {
+                        AsyncImage(url: TMDBService.shared.image(item.posterPath, size: "w185")) { img in
+                            img.resizable().scaledToFill()
+                        } placeholder: { Color.gray.opacity(0.2) }
+                        .frame(width: 60, height: 90).clipShape(RoundedRectangle(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.displayTitle).font(.headline).lineLimit(2)
+                            HStack(spacing: 6) {
+                                Text(item.kind == "movie" ? "Pel�cula" : "Serie")
+                                if !item.year.isEmpty { Text("�"); Text(item.year) }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Buscar")
+        .searchable(text: $query, prompt: "Pel�cula o serie")
+        .onChange(of: query) { newValue in
+            task?.cancel()
+            let q = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty else { results = []; loading = false; return }
+            task = Task {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { loading = true }
+                let r = (try? await TMDBService.shared.search(q, settings: store.settings)) ?? []
+                guard !Task.isCancelled else { return }
+                await MainActor.run { results = r; loading = false }
+            }
+        }
+        .overlay {
+            if !loading && results.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 40)).foregroundStyle(.secondary)
+                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Busca una pel�cula o serie" : "Sin resultados")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }

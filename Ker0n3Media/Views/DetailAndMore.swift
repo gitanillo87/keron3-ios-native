@@ -1,5 +1,6 @@
 ﻿import SwiftUI
 import AVKit
+import VLCKitSPM
 
 struct DetailView: View {
     @EnvironmentObject var store: AppStore
@@ -117,11 +118,7 @@ struct SourcesSheet: View {
             .toolbar { ToolbarItem(placement:.cancellationAction) { if resolving { ProgressView() } } }
             .task { await load() }
             .fullScreenCover(item: Binding(get: { playerURL.map { PlayerItem(url: $0) } }, set: { _ in playerURL = nil })) { item in
-                #if canImport(VLCKitSPM) || canImport(MobileVLCKit)
-                VLCPlayerView(url: item.url)
-                #else
                 PlayerView(url: item.url)
-                #endif
             }
         }
     }
@@ -144,30 +141,38 @@ struct SourcesSheet: View {
 struct PlayerView: View {
     let url: URL
     @Environment(\.dismiss) var dismiss
-    @State private var player: AVPlayer? = nil
+    @StateObject private var model = VLCPlayerModel()
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack {
             Color.black.ignoresSafeArea()
-            if let player {
-                VideoPlayer(player: player).ignoresSafeArea()
-            }
+            VLCPlayerSurface(player: model.player)
+                .ignoresSafeArea()
+
             VStack {
                 HStack {
-                    Button("Cerrar") { player?.pause(); dismiss() }
+                    Button("Cerrar") { model.stop(); dismiss() }
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.black.opacity(0.6)).clipShape(Capsule())
                     Spacer()
+                    Text(model.statusText)
+                        .font(.caption)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.black.opacity(0.5)).clipShape(Capsule())
                 }
                 Spacer()
                 VStack(spacing: 10) {
-                    Text("Si no reproduce (MKV/4K), ábrelo en un reproductor externo.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 12) {
+                    HStack(spacing: 16) {
+                        Button(model.isPlaying ? "Pausar" : "Reproducir") {
+                            model.togglePlayPause()
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(.white).foregroundStyle(.black).clipShape(Capsule())
+
                         Button("Abrir en VLC") { openInVLC() }
                             .padding(.horizontal, 14).padding(.vertical, 10)
                             .background(.orange.opacity(0.85)).clipShape(Capsule())
-                        Button("Abrir en Infuse") { openInInfuse() }
+                        Button("Infuse") { openInInfuse() }
                             .padding(.horizontal, 14).padding(.vertical, 10)
                             .background(.purple.opacity(0.85)).clipShape(Capsule())
                     }
@@ -175,7 +180,8 @@ struct PlayerView: View {
                         UIPasteboard.general.string = url.absoluteString
                         appLog("Player: enlace copiado")
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.white.opacity(0.2)).clipShape(Capsule())
                 }
                 .font(.subheadline.bold())
@@ -183,19 +189,14 @@ struct PlayerView: View {
             }
             .padding()
         }
-        .onAppear {
-            let p = AVPlayer(url: url)
-            player = p
-            p.play()
-            appLog("Player: intentando reproducir \(url.absoluteString.prefix(120))")
-        }
-        .onDisappear { player?.pause() }
+        .onAppear { model.start(url: url) }
+        .onDisappear { model.stop() }
     }
 
     private func openInVLC() {
         let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url.absoluteString
-        if let vlc = URL(string: "vlc-x-callback://x-callback-url/stream?url=\(encoded)") {
-            appLog("Player: abriendo en VLC")
+        if let vlc = URL(string: "vlc-x-callback-url/stream?url=\(encoded)") {
+            appLog("Player: abriendo en VLC externo")
             UIApplication.shared.open(vlc)
         }
     }
@@ -209,6 +210,58 @@ struct PlayerView: View {
     }
 }
 
+final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
+    let player = VLCMediaPlayer()
+    @Published var isPlaying: Bool = false
+    @Published var statusText: String = "Cargando..."
+
+    override init() {
+        super.init()
+        player.delegate = self
+    }
+
+    func start(url: URL) {
+        let media = VLCMedia(url: url)
+        media.addOptions(["network-caching": 3000])
+        player.media = media
+        player.play()
+        appLog("VLC: start \(url.absoluteString.prefix(140))")
+    }
+
+    func togglePlayPause() {
+        if player.isPlaying {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
+    func stop() {
+        if player.isPlaying || player.state == .buffering || player.state == .opening {
+            player.stop()
+        }
+        isPlaying = false
+        appLog("VLC: stop")
+    }
+
+    func mediaPlayerStateChanged(_ aNotification: Notification?) {
+        let state = player.state
+        DispatchQueue.main.async {
+            self.isPlaying = self.player.isPlaying
+            switch state {
+            case .opening: self.statusText = "Abriendo..."
+            case .buffering: self.statusText = "Buffering..."
+            case .playing: self.statusText = "Reproduciendo"
+            case .paused: self.statusText = "Pausado"
+            case .stopped: self.statusText = "Detenido"
+            case .ended: self.statusText = "Finalizado"
+            case .error: self.statusText = "Error"
+            @unknown default: self.statusText = "Estado \(state.rawValue)"
+            }
+        }
+        appLog("VLC: state=\(state.rawValue) playing=\(player.isPlaying)")
+    }
+}
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     var body: some View {
@@ -288,6 +341,9 @@ struct SettingsView: View {
         return linked.map(\.label).joined(separator: ", ")
     }
 }
+
+
+
 
 
 
