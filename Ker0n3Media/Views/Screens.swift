@@ -122,7 +122,12 @@ struct PosterCard: View {
 struct CatalogListView: View {
     @EnvironmentObject var store: AppStore
     let kind: String
-    @State private var defs: [CatalogDef] = []
+
+    private var scope: MenuScope { kind == "movie" ? .movies : .series }
+
+    private var defs: [CatalogDef] {
+        store.enabledDefs(for: scope)
+    }
 
     var body: some View {
         ScrollView {
@@ -133,17 +138,12 @@ struct CatalogListView: View {
             }
             .padding(.vertical)
         }
-        .navigationTitle(kind == "movie" ? "Películas" : "Series")
+        .navigationTitle(scope.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(destination: MenuEditorView()) { Image(systemName: "slider.horizontal.3") }
+                NavigationLink(destination: MenuEditorView(scope: scope)) { Image(systemName: "slider.horizontal.3") }
             }
         }
-        .task { await load() }
-    }
-    func load() async {
-        guard let url = Bundle.main.url(forResource: "listas", withExtension: "json"), let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(CatalogFile.self, from: data) else { return }
-        defs = file.lists.filter { $0.kind == kind && $0.ep.range(of: "^(trending|movie|tv|discover|search)/", options: .regularExpression) != nil }
     }
 }
 
