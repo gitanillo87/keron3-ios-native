@@ -125,12 +125,20 @@ struct CatalogListView: View {
     @State private var defs: [CatalogDef] = []
 
     var body: some View {
-        List {
-            ForEach(defs, id: \.key) { def in
-                NavigationLink(def.label) { CatalogGridView(def: def) }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                ForEach(defs, id: \.key) { def in
+                    CatalogRowView(def: def)
+                }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle(kind == "movie" ? "Películas" : "Series")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(destination: MenuEditorView()) { Image(systemName: "slider.horizontal.3") }
             }
         }
-        .navigationTitle(kind == "movie" ? "Pel�culas" : "Series")
         .task { await load() }
     }
     func load() async {
@@ -138,6 +146,58 @@ struct CatalogListView: View {
         defs = file.lists.filter { $0.kind == kind && $0.ep.range(of: "^(trending|movie|tv|discover|search)/", options: .regularExpression) != nil }
     }
 }
+
+struct CatalogRowView: View {
+    @EnvironmentObject var store: AppStore
+    let def: CatalogDef
+    @State private var items: [TMDBItem] = []
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(def.label).font(.title3.bold())
+                Spacer()
+                NavigationLink(destination: CatalogGridView(def: def)) {
+                    Text("Ver todo")
+                }
+                .font(.subheadline)
+            }.padding(.horizontal)
+
+            if items.isEmpty && !loaded {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color.gray.opacity(0.2))
+                                .frame(width: 140, height: 210)
+                        }
+                    }.padding(.horizontal)
+                }
+            } else if !items.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(items) { item in
+                            NavigationLink(destination: DetailView(kind: item.kind, id: item.id, title: item.displayTitle)) {
+                                PosterCard(item: item)
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal)
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    func load() async {
+        guard !loaded else { return }
+        if let res = try? await TMDBService.shared.catalog(def: def, page: 1, settings: store.settings) {
+            items = Array(res.results.prefix(14))
+        }
+        loaded = true
+    }
+}
+
 
 struct CatalogGridView: View {
     @EnvironmentObject var store: AppStore

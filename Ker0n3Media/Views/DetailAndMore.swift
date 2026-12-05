@@ -96,11 +96,12 @@ struct SourcesSheet: View {
     @State private var resolving = false
     @State private var playerURL: URL? = nil
     @State private var error: String? = nil
+    @State private var didAutoPlay = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if loading { ProgressView("Buscando fuentesâ€¦").padding() }
+                if loading { ProgressView("Buscando fuentes...").padding() }
                 else if let error { Text(error).foregroundStyle(.red).padding() }
                 else if sources.isEmpty { Text("No hay fuentes disponibles.").foregroundStyle(.secondary).padding() }
                 else {
@@ -127,75 +128,170 @@ struct SourcesSheet: View {
 
     func load() async {
         loading = true
-        sources = await SourceService.shared.getSources(kind: context.kind, tmdbId: context.tmdbId, season: context.season, episode: context.episode, title: context.title, settings: store.settings)
+        let all = await SourceService.shared.getSources(kind: context.kind, tmdbId: context.tmdbId, season: context.season, episode: context.episode, title: context.title, settings: store.settings)
+        sources = filterSources(all)
         loading = false
+        if store.settings.autoPlaySource, !didAutoPlay, let first = sources.first {
+            didAutoPlay = true
+            await play(first)
+        }
     }
+
     func play(_ s: SourceItem) async {
         resolving = true; error = nil
         do { playerURL = try await DebridService.shared.resolve(s, settings: store.settings) }
         catch { self.error = error.localizedDescription }
         resolving = false
     }
+
+    private func filterSources(_ items: [SourceItem]) -> [SourceItem] {
+        let excluded = Set(store.settings.excludedQualities
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty })
+        guard !excluded.isEmpty else { return items }
+        return items.filter { item in
+            let hay = "\(item.title) \(item.quality)".lowercased()
+            for ex in excluded {
+                switch ex {
+                case "cam":
+                    if hay.contains("cam") || hay.contains("screener") || hay.contains("telesync") || hay.contains(" ts ") || hay.contains("hdts") { return false }
+                case "480p", "sd":
+                    if hay.contains("480p") || hay.contains("sd") || hay.contains("dvdrip") { return false }
+                case "720p":
+                    if hay.contains("720p") { return false }
+                case "1080p":
+                    if hay.contains("1080p") { return false }
+                case "2160p", "4k":
+                    if hay.contains("2160p") || hay.contains("4k") { return false }
+                default:
+                    if hay.contains(ex) { return false }
+                }
+            }
+            return true
+        }
+    }
 }
+
 
 struct PlayerView: View {
     let url: URL
     @Environment(\.dismiss) var dismiss
     @StateObject private var model = VLCPlayerModel()
+    @State private var showControls = true
+    @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VLCPlayerSurface(player: model.player)
                 .ignoresSafeArea()
+                .onTapGesture { toggleControls() }
 
-            VStack {
-                HStack {
-                    Button("Cerrar") { model.stop(); dismiss() }
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.black.opacity(0.6)).clipShape(Capsule())
-                    Spacer()
-                    Text(model.statusText)
-                        .font(.caption)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.black.opacity(0.5)).clipShape(Capsule())
-                }
-                Spacer()
-                VStack(spacing: 10) {
-                    HStack(spacing: 16) {
-                        Button(model.isPlaying ? "Pausar" : "Reproducir") {
-                            model.togglePlayPause()
+            if showControls {
+                VStack {
+                    HStack {
+                        Button { model.stop(); dismiss() } label: {
+                            Image(systemName: "xmark")
+                                .font(.headline)
+                                .padding(10)
+                                .background(.black.opacity(0.6))
+                                .clipShape(Circle())
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.white).foregroundStyle(.black).clipShape(Capsule())
+                        Spacer()
+                        Text(model.statusText)
+                            .font(.caption)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(.black.opacity(0.5)).clipShape(Capsule())
+                    }
+                    Spacer()
 
-                        Button("Abrir en VLC") { openInVLC() }
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(.orange.opacity(0.85)).clipShape(Capsule())
-                        Button("Infuse") { openInInfuse() }
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(.purple.opacity(0.85)).clipShape(Capsule())
+                    // center controls
+                    HStack(spacing: 40) {
+                        Button { model.seek(by: -10); bumpControls() } label: {
+                            Image(systemName: "gobackward.10").font(.system(size: 34))
+                        }
+                        Button { model.togglePlayPause(); bumpControls() } label: {
+                            Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 64))
+                        }
+                        Button { model.seek(by: 10); bumpControls() } label: {
+                            Image(systemName: "goforward.10").font(.system(size: 34))
+                        }
                     }
-                    Button("Copiar enlace") {
-                        UIPasteboard.general.string = url.absoluteString
-                        appLog("Player: enlace copiado")
+                    .foregroundStyle(.white)
+                    .shadow(radius: 6)
+
+                    Spacer()
+
+                    VStack(spacing: 10) {
+                        // progress
+                        VStack(spacing: 4) {
+                            Slider(value: Binding(
+                                get: { model.position },
+                                set: { model.setPosition($0); bumpControls() }
+                            ), in: 0...1)
+                            .tint(.white)
+                            HStack {
+                                Text(model.timeText).font(.caption2.monospacedDigit())
+                                Spacer()
+                                Text(model.remainingText).font(.caption2.monospacedDigit())
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+
+                        HStack(spacing: 12) {
+                            Button("Abrir en VLC") { openInVLC() }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(.orange.opacity(0.85)).clipShape(Capsule())
+                            Button("Infuse") { openInInfuse() }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(.purple.opacity(0.85)).clipShape(Capsule())
+                            Button("Copiar enlace") {
+                                UIPasteboard.general.string = url.absoluteString
+                                appLog("Player: enlace copiado")
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(.white.opacity(0.2)).clipShape(Capsule())
+                        }
+                        .font(.subheadline.bold())
                     }
-                    .font(.caption.bold())
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.white.opacity(0.2)).clipShape(Capsule())
+                    .padding(.bottom, 20)
                 }
-                .font(.subheadline.bold())
-                .padding(.bottom, 24)
+                .padding()
+                .background(
+                    LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
+                )
             }
-            .padding()
         }
-        .onAppear { model.start(url: url) }
-        .onDisappear { model.stop() }
+        .onAppear { model.start(url: url); scheduleHide() }
+        .onDisappear { hideTask?.cancel(); model.stop() }
+        .statusBarHidden(true)
+    }
+
+    private func toggleControls() {
+        showControls.toggle()
+        if showControls { scheduleHide() } else { hideTask?.cancel() }
+    }
+
+    private func bumpControls() {
+        showControls = true
+        scheduleHide()
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { if model.isPlaying { withAnimation { showControls = false } } }
+        }
     }
 
     private func openInVLC() {
         let encoded = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url.absoluteString
-        if let vlc = URL(string: "vlc-x-callback-url/stream?url=\(encoded)") {
+        if let vlc = URL(string: "vlc-x-callback://x-callback-url/stream?url=\(encoded)") {
             appLog("Player: abriendo en VLC externo")
             UIApplication.shared.open(vlc)
         }
@@ -214,6 +310,11 @@ final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let player = VLCMediaPlayer()
     @Published var isPlaying: Bool = false
     @Published var statusText: String = "Cargando..."
+    @Published var position: Float = 0
+    @Published var timeText: String = "--:--"
+    @Published var remainingText: String = "--:--"
+    private var timer: Timer?
+    private var userScrubbing = false
 
     override init() {
         super.init()
@@ -226,17 +327,25 @@ final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.media = media
         player.play()
         appLog("VLC: start \(url.absoluteString.prefix(140))")
+        startTimer()
     }
 
     func togglePlayPause() {
-        if player.isPlaying {
-            player.pause()
-        } else {
-            player.play()
-        }
+        if player.isPlaying { player.pause() } else { player.play() }
+    }
+
+    func seek(by seconds: Int32) {
+        if seconds > 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.syncTime() }
+    }
+
+    func setPosition(_ pos: Float) {
+        player.position = pos
+        syncTime()
     }
 
     func stop() {
+        timer?.invalidate(); timer = nil
         if player.isPlaying || player.state == .buffering || player.state == .opening {
             player.stop()
         }
@@ -258,8 +367,59 @@ final class VLCPlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             case .error: self.statusText = "Error"
             @unknown default: self.statusText = "Estado \(state.rawValue)"
             }
+            self.syncTime()
         }
         appLog("VLC: state=\(state.rawValue) playing=\(player.isPlaying)")
+    }
+
+    func mediaPlayerTimeChanged(_ aNotification: Notification?) {
+        DispatchQueue.main.async { self.syncTime() }
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.syncTime()
+        }
+    }
+
+    private func syncTime() {
+        let pos = player.position
+        if pos.isFinite { position = pos }
+        let t = player.time
+        let remaining = player.remainingTime
+        timeText = t?.stringValue ?? "--:--"
+        remainingText = remaining?.stringValue ?? "--:--"
+        isPlaying = player.isPlaying
+    }
+}
+
+
+struct QualityFilterToggle: View {
+    let label: String
+    let key: String
+    @ObservedObject var store: AppStore
+
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: {
+                let parts = store.settings.excludedQualities.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                return parts.contains(key.lowercased())
+            },
+            set: { newValue in
+                var parts = store.settings.excludedQualities.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+                if newValue {
+                    if !parts.contains(key.lowercased()) { parts.append(key.lowercased()) }
+                } else {
+                    parts.removeAll { $0 == key.lowercased() }
+                }
+                store.settings.excludedQualities = parts.joined(separator: ",")
+            }
+        )
+    }
+
+    var body: some View {
+        Toggle(label, isOn: isOn)
     }
 }
 struct SettingsView: View {
@@ -311,10 +471,19 @@ struct SettingsView: View {
                 Toggle("Priorizar fuentes en espaÃ±ol", isOn: $store.settings.onlySpanish)
             }
             Section("Reproductor") {
-                Toggle("TrÃ¡iler automÃ¡tico", isOn: $store.settings.autoTrailer)
-                Toggle("Sonido en trÃ¡iler", isOn: $store.settings.trailerSound)
-                HStack { Text("TamaÃ±o subtÃ­tulos"); Spacer(); Text("\(Int(store.settings.subtitleSize))") }
+                Toggle("Reproducir mejor fuente automáticamente", isOn: $store.settings.autoPlaySource)
+                Toggle("Tráiler automático", isOn: $store.settings.autoTrailer)
+                Toggle("Sonido en tráiler", isOn: $store.settings.trailerSound)
+                HStack { Text("Tamaño subtítulos"); Spacer(); Text("\(Int(store.settings.subtitleSize))") }
                 Slider(value: $store.settings.subtitleSize, in: 14...40, step: 1)
+            }
+            Section("Calidad / filtros de fuentes") {
+                Text("Descartar resoluciones").font(.subheadline)
+                QualityFilterToggle(label: "CAM / Screener / TS", key: "cam", store: store)
+                QualityFilterToggle(label: "SD / 480p", key: "480p", store: store)
+                QualityFilterToggle(label: "720p", key: "720p", store: store)
+                QualityFilterToggle(label: "1080p", key: "1080p", store: store)
+                QualityFilterToggle(label: "4K / 2160p", key: "2160p", store: store)
             }
             Section("Diagnóstico") {
                 NavigationLink {
