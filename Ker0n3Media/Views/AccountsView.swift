@@ -25,7 +25,7 @@ struct AccountsView: View {
                             Text("Trakt")
                             Text(store.settings.traktEnabled ? (store.settings.traktUser.isEmpty ? "Vinculado" : store.settings.traktUser) : "Sin vincular")
                                 .font(.caption)
-                                .foregroundStyle(store.settings.traktEnabled ? .green : .secondary)
+                                .foregroundStyle(store.settings.traktEnabled ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                         }
                         Spacer()
                         if store.settings.traktEnabled {
@@ -43,7 +43,7 @@ struct AccountsView: View {
                         Text("MDBList")
                         Text(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sin clave" : "Clave guardada")
                             .font(.caption)
-                            .foregroundStyle(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .green)
+                            .foregroundStyle(store.settings.mdblistKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.green))
                     }
                 }
                 NavigationLink {
@@ -53,7 +53,7 @@ struct AccountsView: View {
                         Text("Pelis")
                         Text(store.settings.pelisManifest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sin configurar" : "Configurado")
                             .font(.caption)
-                            .foregroundStyle(store.settings.pelisManifest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .green)
+                            .foregroundStyle(store.settings.pelisManifest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.green))
                     }
                 }
             }
