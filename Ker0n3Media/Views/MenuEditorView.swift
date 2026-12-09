@@ -2,25 +2,31 @@
 
 struct MenuEditorView: View {
     @EnvironmentObject var store: AppStore
+    let scope: MenuScope
     @State private var showAddSheet = false
     @State private var editingRow: HomeRowConfig? = nil
-    @State private var newName: String = ""
     @State private var showResetConfirm = false
+
+    init(scope: MenuScope = .home) {
+        self.scope = scope
+    }
+
+    private var config: HomeMenuConfig { store.menuConfig(for: scope) }
 
     var body: some View {
         List {
             Section {
-                Text("Ordena, oculta o quita filas del Inicio. Las listas de TMDB se cargan al abrir la app.")
+                Text("Ordena, oculta, renombra o añade filas para \(scope.title). Las categorías/géneros también se pueden añadir.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Filas del Inicio") {
-                if store.homeMenu.rows.isEmpty {
+            Section("Filas de \(scope.title)") {
+                if config.rows.isEmpty {
                     Text("No hay filas. Añade alguna o restablece.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(store.homeMenu.rows) { row in
+                ForEach(config.rows) { row in
                     HStack(spacing: 12) {
                         Button {
                             toggle(row)
@@ -36,15 +42,9 @@ struct MenuEditorView: View {
                                 .foregroundStyle(row.enabled ? .primary : .secondary)
                             HStack(spacing: 6) {
                                 Text(row.kind == "movie" ? "Películas" : "Series")
-                                if row.label != row.originalLabel {
-                                    Text("· era «\(row.originalLabel)»")
-                                }
-                                if row.isCustom {
-                                    Text("· añadida")
-                                }
-                                if !row.enabled {
-                                    Text("· oculta")
-                                }
+                                if row.label != row.originalLabel { Text("· renombrada") }
+                                if row.isCustom { Text("· añadida") }
+                                if !row.enabled { Text("· oculta") }
                             }
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -54,7 +54,6 @@ struct MenuEditorView: View {
 
                         Button {
                             editingRow = row
-                            newName = row.label
                         } label: {
                             Image(systemName: "pencil")
                                 .foregroundStyle(.secondary)
@@ -63,18 +62,13 @@ struct MenuEditorView: View {
                     }
                 }
                 .onMove { from, to in
-                    store.moveHomeRows(from: from, to: to)
+                    store.moveRows(scope: scope, from: from, to: to)
                 }
                 .onDelete { offsets in
-                    // Evitar dejar el inicio sin filas visibles? Permitimos pero avisamos con comportamiento simple.
-                    // Como Android: no dejar 0 visibles. Aquí comprobamos.
-                    let remaining = store.homeMenu.rows.enumerated().filter { !offsets.contains($0.offset) }
+                    let remaining = config.rows.enumerated().filter { !offsets.contains($0.offset) }
                     let visibleCount = remaining.filter { $0.element.enabled }.count
-                    if visibleCount == 0 && !remaining.isEmpty {
-                        // no borrar la última visible: solo ocultar/borrar manteniendo una
-                        return
-                    }
-                    store.removeHomeRow(at: offsets)
+                    if visibleCount == 0 && !remaining.isEmpty { return }
+                    store.removeRows(scope: scope, at: offsets)
                 }
             }
 
@@ -82,9 +76,9 @@ struct MenuEditorView: View {
                 Button {
                     showAddSheet = true
                 } label: {
-                    Label("Añadir fila", systemImage: "plus.circle")
+                    Label("Añadir fila / categoría", systemImage: "plus.circle")
                 }
-                .disabled(store.homeMenu.rows.count >= HomeMenuConfig.maxRows)
+                .disabled(config.rows.count >= HomeMenuConfig.maxRows)
 
                 Button(role: .destructive) {
                     showResetConfirm = true
@@ -95,40 +89,44 @@ struct MenuEditorView: View {
                 Text("Máximo \(HomeMenuConfig.maxRows) filas. Puedes arrastrar para cambiar el orden.")
             }
         }
-        .navigationTitle("Editar filas")
+        .navigationTitle("Editar \(scope.title)")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { EditButton() }
         }
         .sheet(isPresented: $showAddSheet) {
-            NavigationStack { AddMenuRowView() }
+            NavigationStack { AddMenuRowView(scope: scope) }
         }
         .sheet(item: $editingRow) { row in
             NavigationStack {
                 RenameRowView(name: row.label, original: row.originalLabel) { newValue in
-                    if let idx = store.homeMenu.rows.firstIndex(where: { $0.key == row.key }) {
+                    var cfg = store.menuConfig(for: scope)
+                    if let idx = cfg.rows.firstIndex(where: { $0.key == row.key }) {
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        store.homeMenu.rows[idx].label = trimmed.isEmpty ? store.homeMenu.rows[idx].originalLabel : trimmed
+                        cfg.rows[idx].label = trimmed.isEmpty ? cfg.rows[idx].originalLabel : trimmed
+                        store.setMenuConfig(cfg, for: scope)
                     }
                 }
             }
             .presentationDetents([.height(260)])
         }
         .alert("Restablecer menú", isPresented: $showResetConfirm) {
-            Button("Restablecer", role: .destructive) { store.resetHomeMenu() }
+            Button("Restablecer", role: .destructive) { store.resetMenu(scope: scope) }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se volverá al menú por defecto. Se perderán el orden, nombres y filas ocultas/eliminadas.")
+            Text("Se volverá al menú por defecto de \(scope.title). Se perderán orden, nombres y filas ocultas/eliminadas.")
         }
     }
 
     private func toggle(_ row: HomeRowConfig) {
-        guard let idx = store.homeMenu.rows.firstIndex(where: { $0.key == row.key }) else { return }
-        let willDisable = store.homeMenu.rows[idx].enabled
+        var cfg = store.menuConfig(for: scope)
+        guard let idx = cfg.rows.firstIndex(where: { $0.key == row.key }) else { return }
+        let willDisable = cfg.rows[idx].enabled
         if willDisable {
-            let visibleOthers = store.homeMenu.rows.filter { $0.enabled && $0.key != row.key }.count
-            if visibleOthers == 0 { return } // no dejar 0 visibles (como Android)
+            let visibleOthers = cfg.rows.filter { $0.enabled && $0.key != row.key }.count
+            if visibleOthers == 0 { return }
         }
-        store.homeMenu.rows[idx].enabled.toggle()
+        cfg.rows[idx].enabled.toggle()
+        store.setMenuConfig(cfg, for: scope)
     }
 }
 
@@ -161,13 +159,30 @@ struct RenameRowView: View {
 struct AddMenuRowView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    let scope: MenuScope
     @State private var catalog: CatalogFile = CatalogFile(lists: [], groups: [])
     @State private var query: String = ""
+    @State private var filter: String
 
-    var available: [CatalogDef] {
-        let existing = Set(store.homeMenu.rows.map { $0.key })
+    init(scope: MenuScope) {
+        self.scope = scope
+        switch scope {
+        case .home: _filter = State(initialValue: "all")
+        case .movies: _filter = State(initialValue: "movie")
+        case .series: _filter = State(initialValue: "tv")
+        }
+    }
+
+    private var available: [CatalogDef] {
+        let existing = Set(store.menuConfig(for: scope).rows.map { $0.key })
         let base = catalog.lists.filter { def in
-            HomeMenuStore.isSupported(ep: def.ep) && !existing.contains(def.key)
+            guard HomeMenuStore.isSupported(ep: def.ep) else { return false }
+            guard !existing.contains(def.key) else { return false }
+            switch filter {
+            case "movie": return def.kind == "movie"
+            case "tv": return def.kind == "tv"
+            default: return true // "all" = películas y series/categorías
+            }
         }
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if q.isEmpty { return base }
@@ -176,40 +191,50 @@ struct AddMenuRowView: View {
 
     var body: some View {
         List {
-            if store.homeMenu.rows.count >= HomeMenuConfig.maxRows {
+            if store.menuConfig(for: scope).rows.count >= HomeMenuConfig.maxRows {
                 Section { Text("Máximo \(HomeMenuConfig.maxRows) filas. Quita u oculta alguna antes.").foregroundStyle(.orange) }
             }
+            Section {
+                Picker("Mostrar", selection: $filter) {
+                    Text("Todo").tag("all")
+                    Text("Películas").tag("movie")
+                    Text("Series").tag("tv")
+                }
+                .pickerStyle(.segmented)
+            } footer: {
+                Text("Puedes añadir también categorías/géneros de películas y series, aunque no sean del tipo de este menú.")
+            }
+
             Section("Listas disponibles") {
                 if available.isEmpty {
-                    Text("No hay más listas para añadir.")
+                    Text("No hay más listas para añadir (o ya están todas añadidas).")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(available, id: \.key) { def in
                     Button {
-                        store.addHomeRow(def: def)
+                        store.addRow(scope: scope, def: def)
                         dismiss()
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(def.label)
-                                Text(def.kind == "movie" ? "Películas" : "Series")
+                                Text(def.kind == "movie" ? "Películas / categoría" : "Series / categoría")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "plus.circle.fill").foregroundStyle(.blue)
                         }
                     }
-                    .disabled(store.homeMenu.rows.count >= HomeMenuConfig.maxRows)
+                    .disabled(store.menuConfig(for: scope).rows.count >= HomeMenuConfig.maxRows)
                 }
             }
         }
-        .navigationTitle("Añadir fila")
+        .navigationTitle("Añadir a \(scope.title)")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Buscar lista")
+        .searchable(text: $query, prompt: "Buscar lista o categoría")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } }
         }
         .onAppear { catalog = AppStore.loadCatalog() }
     }
 }
-

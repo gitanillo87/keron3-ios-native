@@ -7,15 +7,15 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack { HomeView() }
-                .tabItem { Label("Inicio", systemImage: "house.fill") }.tag(0)
+                .tabItem { Label("Inicio", systemImage: selection == 0 ? "house.fill" : "house") }.tag(0)
             NavigationStack { CatalogListView(kind: "movie") }
-                .tabItem { Label("Películas", systemImage: "film") }.tag(1)
+                .tabItem { Label("Películas", systemImage: selection == 1 ? "film.fill" : "film") }.tag(1)
             NavigationStack { CatalogListView(kind: "tv") }
-                .tabItem { Label("Series", systemImage: "tv") }.tag(2)
+                .tabItem { Label("Series", systemImage: selection == 2 ? "tv.fill" : "tv") }.tag(2)
             NavigationStack { FavoritesView() }
-                .tabItem { Label("Mi lista", systemImage: "heart.fill") }.tag(3)
+                .tabItem { Label("Mi lista", systemImage: selection == 3 ? "heart.fill" : "heart") }.tag(3)
             NavigationStack { SettingsView() }
-                .tabItem { Label("Ajustes", systemImage: "gearshape.fill") }.tag(4)
+                .tabItem { Label("Ajustes", systemImage: selection == 4 ? "gearshape.fill" : "gearshape") }.tag(4)
         }
         .tint(.white)
     }

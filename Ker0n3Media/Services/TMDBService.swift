@@ -45,6 +45,14 @@ final class TMDBService {
         return nil
     }
 
+    func person(id: Int, settings: AppSettings) async throws -> TMDBPersonDetail {
+        try await get("person/\(id)", query: [:], as: TMDBPersonDetail.self, settings: settings)
+    }
+
+    func personCredits(id: Int, settings: AppSettings) async throws -> TMDBPersonCredits {
+        try await get("person/\(id)/combined_credits", query: [:], as: TMDBPersonCredits.self, settings: settings)
+    }
+
     private func resolveDates(_ v: String) -> String {
         let today = Date()
         let cal = Calendar.current
